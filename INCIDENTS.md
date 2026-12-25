@@ -20,6 +20,8 @@ In this code the time zone is not specified,so automatically the server takes it
 
 test/digest.test.js runs the UTC time zone and checks the window starts at midnight.It failed before the fix and passes after the fix.
 
+Found with AI help by inspecting `server/lib/digest.js` and comparing the `start` and `end` date strings.
+
 "Before Fix"
 
 D:\Marketing Mojito Assessment\lead-desk>node --test test/digest.test.js
@@ -104,6 +106,25 @@ In this code the count is stored in the memory of the app. The live site runs on
 
 test/stats.test.js runs two copies of the app with one database, adds a lead in the first copy and checks the count in the second copy. It failed before the fix and passes after the fix.
 
+Found with AI help by checking `server/app.js` and `README.md` (which notes multiple AWS Lambda instances).
+
+"Before Fix"
+
+```
+✖ every API copy reports the same count (415.5627ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  0 !== 1
+      at TestContext.<anonymous> (test/stats.test.js:11:10)
+ℹ tests 1 | pass 0 | fail 1
+```
+
+"After Fix"
+
+```
+✔ every API copy reports the same count (200.9639ms)
+ℹ tests 1 | pass 1 | fail 0
+```
+
 
 3)For the third one the leads list takes several seconds to load now that there are a few hundred leads.
 The issue was due to code in app.js
@@ -125,6 +146,24 @@ In this code two extra queries run for every single lead. So for 400 leads aroun
 
 test/list-queries.test.js adds 20 leads and counts how many queries run when the list is loaded. It failed before the fix and passes after the fix.
 
+Found with AI help by reviewing `GET /api/leads` in `server/app.js` and spotting the N+1 queries inside `leads.map(...)`.
+
+"Before Fix"
+
+```
+✖ lead list query count does not grow with the number of leads (221.5132ms)
+  AssertionError [ERR_ASSERTION]: ran 42 queries
+      at TestContext.<anonymous> (test/list-queries.test.js:20:12)
+ℹ tests 1 | pass 0 | fail 1
+```
+
+"After Fix"
+
+```
+✔ lead list query count does not grow with the number of leads (178.7448ms)
+ℹ tests 1 | pass 1 | fail 0
+```
+
 4)For the fourth one a sales manager could see the leads that belong to the Accounts team.
 The issue was due to code in access.js
 
@@ -145,6 +184,27 @@ In this code the manager is treated the same as admin. 1 = 1 is always true, so 
 
 test/access.test.js creates a sales manager and an accounts lead, and checks that the manager cannot list it, open it or add a note to it. It failed before the fix and passes after the fix.
 
+Found with AI help by reading `server/lib/access.js` and `server/app.js` (`GET /api/leads/:id` and `POST /api/leads/:id/notes`).
+
+"Before Fix"
+
+```
+✖ a sales manager cannot list, open or annotate an accounts lead (605.4045ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  + [ { id: 1, name: 'L', team: 'accounts', ... } ]
+  - []
+      at TestContext.<anonymous> (test/access.test.js:11:12)
+ℹ tests 1 | pass 0 | fail 1
+```
+
+"After Fix"
+
+```
+✔ a sales manager cannot list, open or annotate an accounts lead (146.3208ms)
+ℹ tests 1 | pass 1 | fail 0
+```
+
 5)For the fifth one the notes on every lead show up empty after the latest database migration.
 The issue was due to code in 003_notes_content.sql
 
@@ -161,6 +221,8 @@ In this code the content column is newly added so it is empty for every old note
 **Test**
 
 test/notes-migration.test.js creates the old database, adds a note, runs the migrations and checks that the note text is still there. It failed before the fix and passes after the fix.
+
+Found with AI help by reading `server/migrations/003_notes_content.sql` and checking why `notes.content` remained `NULL`.
 
 before fix
 D:\Marketing Mojito Assessment\lead-desk>node --test test/notes-migration.test.js
@@ -209,3 +271,42 @@ D:\Marketing Mojito Assessment\lead-desk>node --test test/notes-migration.test.j
 ℹ skipped 0
 ℹ todo 0
 ℹ duration_ms 223.4945
+
+
+6)For the sixth one some people get our thank-you message twice, and their lead shows up twice in the list.
+The issue was due to `server/migrations/001_init.sql`, `server/app.js`, and `web/src/EnquiryForm.jsx`.
+
+`submission_id` had no unique index, `POST /api/leads` sent the email before inserting the lead without checking for duplicates, and the Send button in `EnquiryForm.jsx` stayed enabled while sending.
+
+ **Fix**
+
+ Added migration `006_unique_submission_id.sql` to clear repeated `submission_id` values on old rows (keeping all rows) and add a unique index on `submission_id`. Updated `POST /api/leads` to insert the lead first (`ON CONFLICT(submission_id) WHERE submission_id IS NOT NULL DO NOTHING`), send the email only when a row was inserted (catching mail errors so they don't fail the request), and disabled the Send button while submitting in `EnquiryForm.jsx`.
+
+**Test**
+
+test/duplicates.test.js sends two identical submissions at the same time and checks that only 1 lead and 1 email are created. It failed before the fix and passes after the fix.
+
+Found with AI help by tracing `POST /api/leads` in `server/app.js`, `001_init.sql`, and `EnquiryForm.jsx`.
+
+"Before Fix"
+
+```
+✖ two identical submissions at once create 1 lead and 1 email (192.8031ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  2 !== 1
+      at TestContext.<anonymous> (test/duplicates.test.js:15:10)
+ℹ tests 1 | pass 0 | fail 1
+```
+
+"After Fix"
+
+```
+✔ two identical submissions at once create 1 lead and 1 email (163.9347ms)
+ℹ tests 1 | pass 1 | fail 0
+```
+
+**Also noticed**
+
+- `POST /api/internal/digest` has no auth, so anyone can trigger the daily summary email.
+- `x-user-id` can be faked because there is no real login or session verification.
+- The app needs Node 22.13+ because it uses the built-in `node:sqlite` module.
