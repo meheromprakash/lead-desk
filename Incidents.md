@@ -103,3 +103,44 @@ In this code the count is stored in the memory of the app. The live site runs on
 **Test**
 
 test/stats.test.js runs two copies of the app with one database, adds a lead in the first copy and checks the count in the second copy. It failed before the fix and passes after the fix.
+
+
+3)For the third one the leads list takes several seconds to load now that there are a few hundred leads.
+The issue was due to code in app.js
+
+  const owner = lead.owner_id ? db.prepare('SELECT name FROM users WHERE id = ?').get(lead.owner_id) : null;
+  const { count } = db.prepare('SELECT COUNT(*) AS count FROM notes WHERE lead_id = ?').get(lead.id);
+
+In this code two extra queries run for every single lead. So for 400 leads around 800 extra queries run. Each query takes some time on the live database, so the list takes several seconds to load.
+
+ **Fix**
+
+ Get the owner name and notes count in one query and add an index on notes(lead_id).
+
+   SELECT leads.*, users.name AS owner_name,
+     (SELECT COUNT(*) FROM notes WHERE notes.lead_id = leads.id) AS notes_count
+   FROM leads LEFT JOIN users ON users.id = leads.owner_id
+
+**Test**
+
+test/list-queries.test.js adds 20 leads and counts how many queries run when the list is loaded. It failed before the fix and passes after the fix.
+
+4)For the fourth one a sales manager could see the leads that belong to the Accounts team.
+The issue was due to code in access.js
+
+  if (user.role === 'admin' || user.role === 'manager') return { where: '1 = 1', params: [] };
+
+In this code the manager is treated the same as admin. 1 = 1 is always true, so the manager gets the leads of every team. Also in app.js, opening a lead by id and adding a note did not check the team at all.
+
+ **Fix**
+
+ Only the admin sees all leads and the manager sees only the leads of their own team.
+
+   if (user.role === 'admin') return { where: '1 = 1', params: [] };
+   if (user.role === 'manager') return { where: 'leads.team = ?', params: [user.team] };
+
+ The same check is also added for opening a lead and adding a note.
+
+**Test**
+
+test/access.test.js creates a sales manager and an accounts lead, and checks that the manager cannot list it, open it or add a note to it. It failed before the fix and passes after the fix.
