@@ -144,3 +144,68 @@ In this code the manager is treated the same as admin. 1 = 1 is always true, so 
 **Test**
 
 test/access.test.js creates a sales manager and an accounts lead, and checks that the manager cannot list it, open it or add a note to it. It failed before the fix and passes after the fix.
+
+5)For the fifth one the notes on every lead show up empty after the latest database migration.
+The issue was due to code in 003_notes_content.sql
+
+  UPDATE notes SET content = body WHERE content IS NOT NULL;
+
+In this code the content column is newly added so it is empty for every old note. The condition only updates rows where content is not empty, so nothing gets copied. The app reads the content column, so the notes show up empty.
+
+ **Fix**
+
+ Added a new migration 004_backfill_notes_content.sql instead of editing 003, because 003 has already run on the live database.
+
+   UPDATE notes SET content = body WHERE content IS NULL;
+
+**Test**
+
+test/notes-migration.test.js creates the old database, adds a note, runs the migrations and checks that the note text is still there. It failed before the fix and passes after the fix.
+
+before fix
+D:\Marketing Mojito Assessment\lead-desk>node --test test/notes-migration.test.js
+✖ notes written before the migration keep their text (56.8571ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 271.6516
+
+✖ failing tests:
+
+test at test\notes-migration.test.js:8:1
+✖ notes written before the migration keep their text (56.8571ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+  
+  + null
+  - 'called them'
+  
+      at TestContext.<anonymous> (file:///D:/Marketing%20Mojito%20Assessment/lead-desk/test/notes-migration.test.js:17:10)
+      at Test.runInAsyncScope (node:internal/test_runner/test:896:14)
+      at Test.run (node:internal/test_runner/test:1446:25)
+      at Test.start (node:internal/test_runner/test:1306:17)
+      at startSubtestAfterBootstrap (node:internal/test_runner/harness:363:17) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: null,
+    expected: 'called them',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+
+after fix
+D:\Marketing Mojito Assessment\lead-desk>node --test test/notes-migration.test.js
+✔ notes written before the migration keep their text (45.6251ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 223.4945
