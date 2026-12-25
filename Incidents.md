@@ -86,5 +86,20 @@ D:\Marketing Mojito Assessment\lead-desk>node --test test/digest.test.js
 ℹ duration_ms 215.9267
 
 
-2)
+2)For the second one the Leads today counter sometimes drops back to zero on the live site but works fine on the developer's laptop.
+The issue was due to code in app.js
 
+  let leadsToday = 0;
+
+In this code the count is stored in the memory of the app. The live site runs on AWS Lambda which can run many copies of the app and shut them down when they are idle. So each copy has its own count and a new copy starts from 0. On the laptop only one copy keeps running so it works fine.
+
+ **Fix**
+
+ Removed the leadsToday variable and counted the leads from the database since midnight IST.
+
+   const since = startOfISTDay(clock()).toISOString();
+   const { count } = db.prepare('SELECT COUNT(*) AS count FROM leads WHERE created_at >= ?').get(since);
+
+**Test**
+
+test/stats.test.js runs two copies of the app with one database, adds a lead in the first copy and checks the count in the second copy. It failed before the fix and passes after the fix.
