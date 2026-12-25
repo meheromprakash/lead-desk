@@ -222,8 +222,6 @@ In this code the content column is newly added so it is empty for every old note
 
 test/notes-migration.test.js creates the old database, adds a note, runs the migrations and checks that the note text is still there. It failed before the fix and passes after the fix.
 
-Found with AI help by reading `server/migrations/003_notes_content.sql` and checking why `notes.content` remained `NULL`.
-
 before fix
 D:\Marketing Mojito Assessment\lead-desk>node --test test/notes-migration.test.js
 ✖ notes written before the migration keep their text (56.8571ms)
